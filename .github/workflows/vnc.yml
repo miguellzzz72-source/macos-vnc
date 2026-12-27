@@ -26,21 +26,9 @@ jobs:
         run: |
           set -euo pipefail
           PW="$(openssl rand -base64 18 | tr -dc 'A-Za-z0-9' | head -c 10)"
-          VNC_USER="vncuser"
           echo "VNC_PASSWORD=$PW" >> "$GITHUB_ENV"
 
-          # Create admin user for VNC authentication (runner has no SecureToken)
-          sudo dscl . -create /Users/${VNC_USER}
-          sudo dscl . -create /Users/${VNC_USER} UserShell /bin/zsh
-          sudo dscl . -create /Users/${VNC_USER} RealName "VNC User"
-          sudo dscl . -create /Users/${VNC_USER} UniqueID 1001
-          sudo dscl . -create /Users/${VNC_USER} PrimaryGroupID 80
-          sudo dscl . -create /Users/${VNC_USER} NFSHomeDirectory /Users/${VNC_USER}
-          sudo dscl . -passwd /Users/${VNC_USER} "${PW}"
-          sudo dseditgroup -o edit -a ${VNC_USER} -t user admin
-          sudo createhomedir -c -u ${VNC_USER} 2>/dev/null || true
-
-          # Enable Screen Sharing / VNC (legacy password too)
+          # Enable Screen Sharing / VNC with legacy password auth
           KICKSTART="/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart"
           sudo "${KICKSTART}" -activate -configure -access -on -allowAccessFor -allUsers -privs -all \
             -clientopts -setvnclegacy -vnclegacy yes -clientopts -setvncpw -vncpw "${PW}" -restart -agent -menu
@@ -50,6 +38,10 @@ jobs:
           # noVNC + websockify
           git clone --depth 1 https://github.com/novnc/noVNC.git /tmp/novnc
           git clone --depth 1 https://github.com/novnc/websockify.git /tmp/websockify
+          # Force classic VNC password auth (type 2) instead of Apple ARD (type 30),
+          # so noVNC asks only for the VNC password set above.
+          sed -i '' '/securityTypeARD,/d' /tmp/novnc/core/rfb.js
+          grep -c "securityTypeARD" /tmp/novnc/core/rfb.js || true
           nohup bash /tmp/websockify/run --web /tmp/novnc 0.0.0.0:6080 127.0.0.1:5900 > /tmp/websockify.log 2>&1 &
           sleep 2
           curl -s -o /dev/null -w 'local_novnc_http=%{http_code}\n' http://127.0.0.1:6080/vnc.html || true
@@ -71,20 +63,17 @@ jobs:
 
           echo "URL=$URL" >> "$GITHUB_ENV"
           echo "VNC URL: $URL/vnc.html?autoconnect=true&resize=scale"
-          echo "VNC USER: ${VNC_USER}"
           echo "VNC PASSWORD: $PW"
 
           {
             echo "url=$URL/vnc.html?autoconnect=true&resize=scale"
-            echo "username=${VNC_USER}"
             echo "password=$PW"
             echo "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "runner=$RUNNER_NAME"
             echo "--- vnc5900 ---"
-            sudo lsof -nP -iTCP:5900 -sTCP:LISTEN 2>/dev/null || true
-            nc -z 127.0.0.1 5900; echo "vnc_nc=$?"
+            sudo lsof -nP -iTCP:5900 -sTCP:LISTEN 2>/dev/null | head -3 || true
             echo "--- websockify ---"
-            tail -4 /tmp/websockify.log 2>/dev/null || true
+            tail -3 /tmp/websockify.log 2>/dev/null || true
           } > status.txt
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
