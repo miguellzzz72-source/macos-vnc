@@ -67,8 +67,7 @@ jobs:
             fi
           done
           sudo killall tccd 2>/dev/null || true
-          sudo killall loginwindow 2>/dev/null || true
-          sleep 3
+          sleep 1
 
           # Enable Screen Sharing / VNC
           KICKSTART="/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart"
