@@ -8,16 +8,16 @@ on:
         required: false
         default: '5'
       runner:
-        description: 'Runner label (macos-26, macos-15, macos-15-intel)'
+        description: 'Runner label (macos-15-intel, macos-26, macos-15)'
         required: false
-        default: 'macos-26'
+        default: 'macos-15-intel'
 
 permissions:
   contents: write
 
 jobs:
   macos:
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
@@ -26,14 +26,28 @@ jobs:
         run: |
           set -euo pipefail
           PW="$(openssl rand -base64 18 | tr -dc 'A-Za-z0-9' | head -c 10)"
+          VNC_USER="vncuser"
           echo "VNC_PASSWORD=$PW" >> "$GITHUB_ENV"
 
-          # Enable legacy VNC server with a password (console session)
-          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart -activate -configure -access -on -restart -agent -privs -all -allowAccessFor -allUsers
-          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart -configure -clientopts -setvnclegacy -vnclegacy -yes -setvncpw -vncpw "$PW"
-          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart -restart -agent
+          # Create admin user for VNC authentication (runner has no SecureToken)
+          sudo dscl . -create /Users/${VNC_USER}
+          sudo dscl . -create /Users/${VNC_USER} UserShell /bin/zsh
+          sudo dscl . -create /Users/${VNC_USER} RealName "VNC User"
+          sudo dscl . -create /Users/${VNC_USER} UniqueID 1001
+          sudo dscl . -create /Users/${VNC_USER} PrimaryGroupID 80
+          sudo dscl . -create /Users/${VNC_USER} NFSHomeDirectory /Users/${VNC_USER}
+          sudo dscl . -passwd /Users/${VNC_USER} "${PW}"
+          sudo dseditgroup -o edit -a ${VNC_USER} -t user admin
+          sudo createhomedir -c -u ${VNC_USER} 2>/dev/null || true
 
-          # noVNC + websockify (no pip needed)
+          # Enable Screen Sharing / VNC (legacy password too)
+          KICKSTART="/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart"
+          sudo "${KICKSTART}" -activate -configure -access -on -allowAccessFor -allUsers -privs -all \
+            -clientopts -setvnclegacy -vnclegacy yes -clientopts -setvncpw -vncpw "${PW}" -restart -agent -menu
+          sudo launchctl load -w /System/Library/LaunchDaemons/com.apple.screensharing.plist 2>/dev/null || true
+          sleep 5
+
+          # noVNC + websockify
           git clone --depth 1 https://github.com/novnc/noVNC.git /tmp/novnc
           git clone --depth 1 https://github.com/novnc/websockify.git /tmp/websockify
           nohup bash /tmp/websockify/run --web /tmp/novnc 0.0.0.0:6080 127.0.0.1:5900 > /tmp/websockify.log 2>&1 &
@@ -54,22 +68,15 @@ jobs:
             [ -n "$URL" ] && break
             sleep 2
           done
-          if [ -z "$URL" ]; then
-            # fallback tunnel via localhost.run (SSH, no account)
-            nohup ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -R 80:localhost:6080 nokey@localhost.run > /tmp/localhostrun.log 2>&1 &
-            for i in $(seq 1 30); do
-              URL=$(grep -Eo 'https://[a-z0-9.-]+\.(lhr\.life|localhost\.run)' /tmp/localhostrun.log | head -1 || true)
-              [ -n "$URL" ] && break
-              sleep 2
-            done
-          fi
 
           echo "URL=$URL" >> "$GITHUB_ENV"
           echo "VNC URL: $URL/vnc.html?autoconnect=true&resize=scale"
+          echo "VNC USER: ${VNC_USER}"
           echo "VNC PASSWORD: $PW"
 
           {
             echo "url=$URL/vnc.html?autoconnect=true&resize=scale"
+            echo "username=${VNC_USER}"
             echo "password=$PW"
             echo "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "runner=$RUNNER_NAME"
@@ -77,9 +84,7 @@ jobs:
             sudo lsof -nP -iTCP:5900 -sTCP:LISTEN 2>/dev/null || true
             nc -z 127.0.0.1 5900; echo "vnc_nc=$?"
             echo "--- websockify ---"
-            tail -5 /tmp/websockify.log 2>/dev/null || true
-            echo "--- cloudflared ---"
-            tail -5 /tmp/cloudflared.log 2>/dev/null || true
+            tail -4 /tmp/websockify.log 2>/dev/null || true
           } > status.txt
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
