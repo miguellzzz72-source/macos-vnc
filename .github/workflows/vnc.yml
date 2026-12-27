@@ -64,9 +64,18 @@ jobs:
           URL=""
           for i in $(seq 1 45); do
             URL=$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/cloudflared.log | head -1 || true)
-            [ -n "$URL" ] && break
+            REG=$(grep -c 'Registered tunnel connection' /tmp/cloudflared.log || true)
+            [ -n "$URL" ] && [ "${REG:-0}" -ge 1 ] && break
             sleep 2
           done
+          if [ -z "$URL" ]; then
+            nohup ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -R 80:localhost:6080 nokey@localhost.run > /tmp/localhostrun.log 2>&1 &
+            for i in $(seq 1 30); do
+              URL=$(grep -Eo 'https://[a-z0-9.-]+\.(lhr\.life|localhost\.run)' /tmp/localhostrun.log | head -1 || true)
+              [ -n "$URL" ] && break
+              sleep 2
+            done
+          fi
 
           echo "URL=$URL" >> "$GITHUB_ENV"
           echo "VNC URL: $URL/vnc.html?autoconnect=true&resize=scale"
