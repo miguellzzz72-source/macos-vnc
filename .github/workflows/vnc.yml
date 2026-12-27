@@ -52,9 +52,11 @@ jobs:
           # Enable Screen Sharing / VNC
           KICKSTART="/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart"
           sudo "${KICKSTART}" -activate -configure -access -on -allusers -privs -all \
-            -clientopts -setvnclegacy -vnclegacy yes -restart -agent -menu
+            -clientopts -setvnclegacy -vnclegacy yes -clientopts -setvncpw -vncpw "${PW}" -restart -agent -menu
           echo "$PW" | perl -we 'BEGIN { @k = unpack "C*", pack "H*", "1734516E8BA8C5E2"}; $_ = <>; chomp; s/^(.{8}).*/$1/; @p = unpack "C*", $_; foreach (@k) { printf "%02X", $_ ^ (shift @p || 0) }; print "\n"' | sudo tee /Library/Preferences/com.apple.VNCSettings.txt > /dev/null
-          sudo "${KICKSTART}" -restart -agent
+          sudo "${KICKSTART}" -configure -clientopts -setvncpw -vncpw "${PW}" -restart -agent
+          sudo killall screensharingd 2>/dev/null || true
+          sudo launchctl kickstart -k system/com.apple.screensharing 2>/dev/null || true
           sudo launchctl load -w /System/Library/LaunchDaemons/com.apple.screensharing.plist 2>/dev/null || true
           sleep 5
 
