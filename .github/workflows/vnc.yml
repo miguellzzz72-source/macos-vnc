@@ -36,6 +36,10 @@ jobs:
 
           # Disable screen lock/screensaver and set runner password for unlock if needed
           sudo dscl . -passwd /Users/runner "${PW}" 2>/dev/null || true
+          if ! sudo dscl . -authonly runner "${PW}" >/dev/null 2>&1; then
+            sudo sysadminctl -resetPasswordFor runner -newPassword "${PW}" -adminUser runner -adminPassword "" 2>/dev/null || true
+          fi
+          AUTHOK=$(sudo dscl . -authonly runner "${PW}" >/dev/null 2>&1; echo $?)
           sudo defaults write /Library/Preferences/com.apple.loginwindow DisableScreenLock -bool true 2>/dev/null || true
           sudo defaults write /Library/Preferences/com.apple.screensaver askForPassword -int 0 2>/dev/null || true
           sudo defaults write /Library/Preferences/com.apple.screensaver askForPasswordDelay -int 0 2>/dev/null || true
@@ -107,6 +111,7 @@ jobs:
             echo "password=$PW"
             echo "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "runner=$RUNNER_NAME"
+            echo "runner_auth=$AUTHOK"
             echo "--- vnc5900 ---"
             sudo lsof -nP -iTCP:5900 -sTCP:LISTEN 2>/dev/null | head -3 || true
             echo "--- console ---"
