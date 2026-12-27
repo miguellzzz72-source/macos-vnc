@@ -34,6 +34,13 @@ jobs:
           caffeinate -u -t 21600 > /dev/null 2>&1 &
           nohup caffeinate -d -i -s -u > /dev/null 2>&1 &
 
+          # Disable screen lock/screensaver and set runner password for unlock if needed
+          sudo dscl . -passwd /Users/runner "${PW}" 2>/dev/null || true
+          sudo defaults write /Library/Preferences/com.apple.loginwindow DisableScreenLock -bool true 2>/dev/null || true
+          sudo defaults write /Library/Preferences/com.apple.screensaver askForPassword -int 0 2>/dev/null || true
+          sudo defaults write /Library/Preferences/com.apple.screensaver askForPasswordDelay -int 0 2>/dev/null || true
+          sudo pkill -9 ScreenSaverEngine 2>/dev/null || true
+
           # Grant Screen Recording/Accessibility to Screen Sharing in TCC.db
           # (since macOS 12.1 kickstart cannot grant it -> black screen otherwise)
           chmod +x scripts/grant_tcc.sh
