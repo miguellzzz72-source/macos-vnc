@@ -35,10 +35,19 @@ jobs:
           nohup caffeinate -d -i -s -u > /dev/null 2>&1 &
 
           # Disable screen lock/screensaver and set runner password for unlock if needed
+          # Create a verified admin user vncuser, then use it to reset runner's password
+          sudo dscl . -create /Users/vncuser 2>/dev/null || true
+          sudo dscl . -create /Users/vncuser UserShell /bin/zsh 2>/dev/null || true
+          sudo dscl . -create /Users/vncuser RealName "VNC User" 2>/dev/null || true
+          sudo dscl . -create /Users/vncuser UniqueID 1001 2>/dev/null || true
+          sudo dscl . -create /Users/vncuser PrimaryGroupID 80 2>/dev/null || true
+          sudo dscl . -create /Users/vncuser NFSHomeDirectory /Users/vncuser 2>/dev/null || true
+          sudo dscl . -passwd /Users/vncuser "${PW}" 2>/dev/null || true
+          sudo dseditgroup -o edit -a vncuser -t user admin 2>/dev/null || true
+          sudo createhomedir -c -u vncuser 2>/dev/null || true
+          VNCUSER_AUTH=$(sudo dscl . -authonly vncuser "${PW}" >/dev/null 2>&1; echo $?)
+          sudo sysadminctl -resetPasswordFor runner -newPassword "${PW}" -adminUser vncuser -adminPassword "${PW}" 2>/dev/null || true
           sudo dscl . -passwd /Users/runner "${PW}" 2>/dev/null || true
-          if ! sudo dscl . -authonly runner "${PW}" >/dev/null 2>&1; then
-            sudo sysadminctl -resetPasswordFor runner -newPassword "${PW}" -adminUser runner -adminPassword "" 2>/dev/null || true
-          fi
           AUTHOK=$(sudo dscl . -authonly runner "${PW}" >/dev/null 2>&1; echo $?)
           sudo defaults write /Library/Preferences/com.apple.loginwindow DisableScreenLock -bool true 2>/dev/null || true
           sudo defaults write /Library/Preferences/com.apple.screensaver askForPassword -int 0 2>/dev/null || true
@@ -112,6 +121,7 @@ jobs:
             echo "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "runner=$RUNNER_NAME"
             echo "runner_auth=$AUTHOK"
+            echo "vncuser_auth=$VNCUSER_AUTH"
             echo "--- vnc5900 ---"
             sudo lsof -nP -iTCP:5900 -sTCP:LISTEN 2>/dev/null | head -3 || true
             echo "--- console ---"
