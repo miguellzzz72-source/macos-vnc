@@ -1,4 +1,0 @@
-url=https://lease-includes-examinations-min.trycloudflare.com/vnc.html?autoconnect=true&resize=scale
-password=QYT2qh4yvV
-started=2026-12-27T17:01:49Z
-runner=GitHub Actions 1000005366
