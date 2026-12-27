@@ -103,7 +103,13 @@ jobs:
             [ -n "$URL" ] && [ "${REG:-0}" -ge 1 ] && break
             sleep 2
           done
-          if [ -z "$URL" ]; then
+          URL_OK=0
+          if [ -n "$URL" ]; then
+            HOSTNAME=$(echo "$URL" | sed 's#https://##')
+            python3 -c "import socket; socket.gethostbyname('$HOSTNAME')" >/dev/null 2>&1 && URL_OK=1
+          fi
+          if [ "$URL_OK" != "1" ]; then
+            URL=""
             nohup ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -R 80:localhost:6080 nokey@localhost.run > /tmp/localhostrun.log 2>&1 &
             for i in $(seq 1 30); do
               URL=$(grep -Eo 'https://[a-z0-9.-]+\.(lhr\.life|localhost\.run)' /tmp/localhostrun.log | head -1 || true)
